@@ -1,0 +1,6 @@
+
+DB_PASSWORD=your-mysql-password
+APP_SECRET=put-a-long-random-text-here-at-least-32-characters
+LLM_API_KEY=your-groq-key
+ADMIN_EMAIL=admin@gmail.com
+ADMIN_PASSWORD=choose-a-password

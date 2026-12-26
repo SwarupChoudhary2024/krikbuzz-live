@@ -1,0 +1,11 @@
+create table if not exists users(id bigint auto_increment primary key,email varchar(190) unique,name varchar(80),password varchar(100),role varchar(10));
+create table if not exists balls(seq bigint auto_increment primary key,game int,innings int,over_no int,runs int,legal boolean,wicket boolean,batter varchar(40),bowler varchar(40),commentary varchar(300));
+create table if not exists predictions(game int,innings int,over_no int,user_id bigint,bucket varchar(5),primary key(game,innings,over_no,user_id));
+create table if not exists chat(id bigint auto_increment primary key,user_id bigint,text varchar(300),created_at timestamp default current_timestamp);
+create table if not exists match_settings(id int primary key,name varchar(60),team1 varchar(30),code1 varchar(4),flag1 varchar(6),team2 varchar(30),code2 varchar(4),flag2 varchar(6),overs int,start_game int);
+insert ignore into match_settings values(1,'Demo T20 International','India','IND','in','Australia','AUS','au',20,1);
+create table if not exists toss(id int primary key,winner int,decision varchar(4));
+insert ignore into toss values(1,0,'bat');
+create table if not exists games(game int primary key,first_team varchar(30),first_code varchar(4),second_team varchar(30),second_code varchar(4),overs int,toss varchar(120));
+create table if not exists players(team int,pos int,name varchar(40),primary key(team,pos));
+create table if not exists captains(team int primary key,name varchar(40));
