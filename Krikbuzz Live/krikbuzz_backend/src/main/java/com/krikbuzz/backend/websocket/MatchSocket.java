@@ -15,6 +15,7 @@ import tools.jackson.databind.json.JsonMapper;
 @EnableWebSocket
 public class MatchSocket extends TextWebSocketHandler implements WebSocketConfigurer {
     private final Map<String, Outbox> fans = new HashMap<>();
+    private final Set<String> members = new HashSet<>();
     private final ExecutorService senders = Executors.newCachedThreadPool();
     private final JdbcTemplate db; private final JsonMapper json; private final String origin;
     private final TokenService tokens;
@@ -33,23 +34,17 @@ public class MatchSocket extends TextWebSocketHandler implements WebSocketConfig
     public List<Map<String, Object>> since(long seq) {
         var rows = db.queryForList("select b.seq,b.game,b.innings,b.over_no as `over`,"
             + "(select count(*) from balls p where p.game=b.game and p.innings=b.innings and p.over_no=b.over_no and p.legal and p.seq<b.seq)+1 as ball,"
-            + "b.runs,b.legal,b.wicket,b.batter,b.bowler,b.commentary,b.extra from balls b where b.seq>? order by b.seq desc limit " + MAX_REPLAY, seq);
-        Collections.reverse(rows); // newest MAX_REPLAY only, oldest first
+            + "b.runs,b.legal,b.wicket,b.batter,b.bowler,b.commentary,b.extra from balls b where b.seq>? order by b.seq desc limit " + (seq > 0 ? 50_000 : MAX_REPLAY), seq);
+        Collections.reverse(rows); // oldest first
         rows.forEach(b -> b.put("type", "ball"));
         return rows;
     }
-    // The first message must be the login token. It is not put in the URL, which servers log.
+    // Balls are public (same data as GET /balls), so they are sent on connect. Chat needs a login:
+    // a client sends its token as the first message. It is not put in the URL, which servers log.
     // synchronized with broadcast, so missed balls are always queued before live ones
-    @Override protected synchronized void handleTextMessage(WebSocketSession s, TextMessage message) {
-        if (fans.containsKey(s.getId())) return;
+    @Override public synchronized void afterConnectionEstablished(WebSocketSession s) {
         var query = org.springframework.web.util.UriComponentsBuilder.fromUri(s.getUri()).build().getQueryParams();
         if (!"demo".equals(query.getFirst("matchId"))) { close(s, CloseStatus.POLICY_VIOLATION); return; }
-        try {
-            tokens.require(message.getPayload());
-        } catch (org.springframework.web.server.ResponseStatusException e) {
-            close(s, new CloseStatus(4401, "Please log in"));
-            return;
-        }
         long since;
         try { since = Long.parseLong(Objects.toString(query.getFirst("since"), "0")); }
         catch (NumberFormatException e) { since = 0; }
@@ -58,10 +53,22 @@ public class MatchSocket extends TextWebSocketHandler implements WebSocketConfig
         fan.add(json.writeValueAsString(Map.of("type", "ready")));
         fans.put(s.getId(), fan);
     }
-    @Override public synchronized void afterConnectionClosed(WebSocketSession s, CloseStatus c) { fans.remove(s.getId()); }
+    @Override protected synchronized void handleTextMessage(WebSocketSession s, TextMessage message) {
+        try {
+            tokens.require(message.getPayload());
+            members.add(s.getId());
+        } catch (org.springframework.web.server.ResponseStatusException e) {
+            close(s, new CloseStatus(4401, "Please log in"));
+        }
+    }
+    @Override public synchronized void afterConnectionClosed(WebSocketSession s, CloseStatus c) {
+        fans.remove(s.getId());
+        members.remove(s.getId());
+    }
     public synchronized void broadcast(Object message) {
         String text = json.writeValueAsString(message); // serialised once for everyone
-        fans.values().forEach(f -> f.add(text));
+        boolean chat = message instanceof Map<?, ?> m && "chat".equals(m.get("type"));
+        fans.forEach((id, f) -> { if (!chat || members.contains(id)) f.add(text); });
     }
     private static void close(WebSocketSession s, CloseStatus status) {
         try { s.close(status); } catch (Exception ignored) { }
